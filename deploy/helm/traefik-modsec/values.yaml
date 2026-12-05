@@ -1,0 +1,172 @@
+# traefik-modsec: the CRS check service for the Traefik plugin (and, optionally,
+# for Traefik's ForwardAuth middleware). See docs/configuration.md.
+
+replicaCount: 2
+
+image:
+  repository: ghcr.io/gitarns/traefik-modsec # not published yet
+  tag: "" # defaults to the chart's appVersion
+  digest: "" # sha256:…; takes precedence over the tag
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# waf.yaml, rendered as is (docs/configuration.md). Changes are picked up by
+# the running pods within reload.intervalSeconds plus the kubelet's ConfigMap
+# sync delay (about a minute); a configuration that does not load is
+# rejected and the previous one keeps serving (waf_ruleset_reload_failing).
+config:
+  version: 1
+  default_policy: default
+  defaults:
+    mode: detect-only
+    paranoia_level: 1
+  policies:
+    default: {}
+
+# Extra rule files, in the same ConfigMap and directory as waf.yaml: refer to
+# them from config (rules_before_crs / rules_after_crs) by file name or glob.
+#   rules:
+#     api-before.conf: |
+#       SecRule REQUEST_HEADERS:X-Internal "@streq yes" "id:1001,phase:1,pass,nolog,ctl:ruleEngine=Off"
+rules: {}
+
+service:
+  type: ClusterIP
+  checkPort: 8080
+  adminPort: 9090
+  annotations: {}
+
+# Largest body accepted, in bytes: default and maximum of every policy's
+# body_limit; at least the plugin's maxBodyBytes.
+bodyLimit: 1048576
+
+# Checks in flight per pod before answering 503 (empty: 4 × CPUs seen by the pod).
+maxInflight: ""
+
+# Serve /v1/forwardauth for Traefik's ForwardAuth middleware (fails closed).
+forwardAuth: false
+
+reload:
+  intervalSeconds: 10
+
+# Seconds between SIGTERM (readiness off) and closing the listeners; keep it
+# above the time endpoints take to drop the pod.
+shutdownDelaySeconds: 5
+terminationGracePeriodSeconds: 30
+
+audit:
+  matchedData: false # matched values (truncated, secrets redacted) in audit events
+  query: false # query strings in audit events
+
+logFormat: json
+
+# Shared token required in X-Waf-Token (plugin: tokenFile; ForwardAuth: ?token=).
+# In Kubernetes the NetworkPolicy below is usually the simpler control.
+token:
+  enabled: false
+  existingSecret: "" # a Secret with key `token`; otherwise one is generated
+  secretKey: token
+
+extraEnv: []
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 192Mi # about 60 MiB per policy, plus headroom: a reload holds two sets briefly
+  limits:
+    memory: 512Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""
+
+# Spread replicas over nodes (hard) and zones (soft).
+topologySpread:
+  enabled: true
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+probes:
+  startup:
+    failureThreshold: 30 # each policy compiles the CRS at start: a few seconds
+    periodSeconds: 2
+  readiness:
+    periodSeconds: 5
+    failureThreshold: 2
+  liveness:
+    periodSeconds: 10
+    failureThreshold: 3
+
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  labels: {}
+
+# Alerts (Prometheus Operator): service down, reload failing, refused checks,
+# misconfiguration, slow engine.
+prometheusRule:
+  enabled: false
+  labels: {}
+  p99Seconds: 0.05
+
+# The Grafana dashboard (deploy/grafana) as a ConfigMap for Grafana's sidecar.
+grafanaDashboard:
+  enabled: false
+  namespace: "" # defaults to the release namespace
+  labels:
+    grafana_dashboard: "1"
+  annotations: {}
+
+# Only Traefik may call the check port; only monitoring may scrape.
+networkPolicy:
+  enabled: false
+  checkFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: traefik
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: traefik
+  adminFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+
+# Traefik Middleware resources pointing at this service, one per entry.
+# type plugin: the plugin, loaded by Traefik under `pluginName`
+# (experimental.localPlugins.<pluginName> or experimental.plugins.<pluginName>).
+# type forwardAuth: Traefik's ForwardAuth (needs forwardAuth: true above).
+#   middlewares:
+#     items:
+#       - name: waf-api
+#         type: plugin
+#         policy: api
+#         settings: {failMode: open, maxBodyBytes: 1048576, forwardScoreHeader: X-Waf-Score}
+#       - name: waf-api-fa
+#         type: forwardAuth
+#         policy: api
+middlewares:
+  pluginName: modsec
+  namespace: "" # defaults to the release namespace
+  items: []

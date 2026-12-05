@@ -1,0 +1,12 @@
+apiVersion: v2
+name: traefik-modsec
+description: OWASP CRS checks for Traefik (the traefik-modsec service, and optional Middleware resources)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+keywords: [traefik, waf, modsecurity, owasp-crs]
+home: https://github.com/gitarns/traefik-modsec
+sources:
+  - https://github.com/gitarns/traefik-modsec
+  - https://github.com/gitarns/traefik-modsec-plugin

@@ -1,0 +1,58 @@
+{{- if .Values.prometheusRule.enabled }}
+{{- $job := include "traefik-modsec.fullname" . }}
+{{- $ns := .Release.Namespace }}
+{{- $sel := printf "job=%q, namespace=%q" $job $ns }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "traefik-modsec.fullname" . }}
+  labels:
+    {{- include "traefik-modsec.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: traefik-modsec
+      rules:
+        - alert: TraefikModsecDown
+          expr: sum(up{ {{- $sel -}} }) == 0 or absent(up{ {{- $sel -}} })
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: No traefik-modsec pod is up in {{ $ns }}
+            description: The plugin applies its fail mode to every request (open by default, so requests go unchecked).
+        - alert: TraefikModsecReloadFailing
+          expr: max(waf_ruleset_reload_failing{ {{- $sel -}} }) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: traefik-modsec rules on disk do not load
+            description: Pods keep serving the previous policies; the error is in the pod logs ("reload failed").
+        - alert: TraefikModsecRefusingChecks
+          expr: sum(rate(waf_overload_total{ {{- $sel -}} }[5m])) > 0 or sum(rate(waf_check_errors_total{ {{- $sel -}}, reason=~"engine|panic"}[5m])) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: traefik-modsec refuses checks (overload or engine errors)
+            description: Those requests get the plugin's fail mode. Scale out, or raise maxInflight if CPU allows (docs/operations.md).
+        - alert: TraefikModsecMisconfigured
+          expr: sum by (reason) (rate(waf_check_errors_total{ {{- $sel -}}, reason=~"unauthorized|unknown_policy|body_too_large|unsupported_media_type|bad_frame|bad_forward"}[5m])) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "traefik-modsec rejects checks: {{ "{{" }} $labels.reason {{ "}}" }}"
+            description: Middleware and service disagree (token, policy name, body limit); those requests get the fail mode.
+        - alert: TraefikModsecSlow
+          expr: histogram_quantile(0.99, sum by (le) (rate(waf_check_duration_seconds_bucket{ {{- $sel -}} }[5m]))) > {{ .Values.prometheusRule.p99Seconds }}
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: traefik-modsec engine p99 above {{ .Values.prometheusRule.p99Seconds }}s
+            description: Large bodies or a CPU-starved pod; see docs/tuning.md.
+{{- end }}

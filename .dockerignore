@@ -1,0 +1,7 @@
+target
+.cache
+.git
+deploy
+tests
+docs
+rules/crs-tests

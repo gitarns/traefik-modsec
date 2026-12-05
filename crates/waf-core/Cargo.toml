@@ -1,0 +1,21 @@
+[package]
+name = "waf-core"
+description = "Policy loading and request inspection on top of zentinel-modsec"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+waf-protocol.workspace = true
+zentinel-modsec.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_yaml.workspace = true
+glob.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+walkdir.workspace = true

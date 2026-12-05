@@ -1,0 +1,10 @@
+# Policies of the compose stack's waf service. tests/e2e/smoke.sh copies this
+# file to .cache/compose-config/ (mounted at /config) and edits the copy to
+# prove hot reload.
+version: 1
+defaults:
+  mode: enforce
+policies:
+  default: {}
+  watch:
+    mode: detect-only

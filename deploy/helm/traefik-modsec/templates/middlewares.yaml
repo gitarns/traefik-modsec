@@ -1,0 +1,36 @@
+{{- $root := . }}
+{{- range .Values.middlewares.items }}
+{{- if not .name }}{{ fail "middlewares.items: each entry needs a name" }}{{ end }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ .name }}
+  namespace: {{ default $root.Release.Namespace $root.Values.middlewares.namespace }}
+  labels:
+    {{- include "traefik-modsec.labels" $root | nindent 4 }}
+spec:
+  {{- if eq (default "plugin" .type) "plugin" }}
+  plugin:
+    {{ $root.Values.middlewares.pluginName }}:
+      serviceUrl: {{ include "traefik-modsec.serviceUrl" $root }}
+      {{- with .policy }}
+      policy: {{ . }}
+      {{- end }}
+      {{- with .settings }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+  {{- else if eq .type "forwardAuth" }}
+  {{- if not $root.Values.forwardAuth }}{{ fail (printf "middleware %s: type forwardAuth needs forwardAuth: true" .name) }}{{ end }}
+  forwardAuth:
+    address: {{ include "traefik-modsec.serviceUrl" $root }}/v1/forwardauth{{ with .policy }}?policy={{ . }}{{ end }}
+    trustForwardHeader: false # required: Traefik then drops client-supplied X-Forwarded-*
+    forwardBody: true
+    maxBodySize: {{ $root.Values.bodyLimit | int64 }}
+    {{- with .settings }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- else }}
+  {{- fail (printf "middleware %s: type must be plugin or forwardAuth" .name) }}
+  {{- end }}
+{{- end }}

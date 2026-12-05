@@ -1,0 +1,89 @@
+# Local stack: Traefik (with traefik-modsec-plugin as a local plugin) -> whoami, checked by
+# the traefik-modsec service. Used by tests/e2e/smoke.sh and tests/load/overhead.sh.
+#
+#   tests/e2e/smoke.sh        # builds, starts, runs the checks
+#   curl -H 'Host: app.localhost' 'http://127.0.0.1:18000/?id=1%27%20OR%201=1--'
+
+name: traefik-modsec
+
+services:
+  waf:
+    build:
+      context: ../..
+    image: traefik-modsec:dev
+    environment:
+      WAF_CONFIG: /config/waf.yaml # a copy of ./waf.yaml, made by tests/e2e/smoke.sh
+      WAF_RELOAD_INTERVAL: "1"
+      WAF_TOKEN_FILE: /run/secrets/waf_token
+      WAF_BODY_LIMIT: "65536"
+      WAF_SHUTDOWN_DELAY: "1"
+      WAF_MAX_INFLIGHT: ${WAF_MAX_INFLIGHT:-64} # tests/e2e/resilience.sh lowers it
+    secrets: [waf_token]
+    volumes:
+      - ../../.cache/compose-config:/config:ro
+    ports:
+      - "127.0.0.1:19090:9090" # admin: /readyz, /metrics
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  traefik:
+    image: traefik:v3.7.13
+    command:
+      - --entrypoints.web.address=:80
+      - --entrypoints.ftw.address=:8081
+      - --entrypoints.ftwfa.address=:8082
+      # ';' stays in the query, encoded (%3B), instead of becoming '&': what
+      # the backend gets then parses as the CRS parses it (docs/forwardauth.md)
+      - --entrypoints.ftwfa.http.encodeQuerySemicolons=true
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --experimental.localPlugins.modsec.moduleName=github.com/gitarns/traefik-modsec-plugin
+      - --log.level=INFO
+      - --accesslog=true
+    volumes:
+      # traefik-modsec-plugin at the commit in plugin.lock (scripts/fetch-plugin.sh),
+      # or a local checkout given as PLUGIN_DIR
+      - ${PLUGIN_DIR:-../../.cache/plugin}:/plugins-local/src/github.com/gitarns/traefik-modsec-plugin:ro
+      - ./dynamic:/etc/traefik/dynamic:ro
+    secrets: [waf_token]
+    ports:
+      - "127.0.0.1:18000:80"
+      - "127.0.0.1:18081:8081" # ftw entry point (profile ftw)
+      - "127.0.0.1:18082:8082" # ftw through ForwardAuth (profile ftw)
+    depends_on: [waf, whoami, bodyhash]
+
+  whoami:
+    image: traefik/whoami:v1.11.0
+
+  bodyhash: # answers "<length> <sha256>" of the body it got
+    image: golang:1.27.4-bookworm
+    command: ["go", "run", "/src/main.go"]
+    volumes:
+      - ../../tests/e2e/bodyhash:/src:ro
+    environment:
+      GOCACHE: /tmp/gocache
+      GOFLAGS: -mod=mod
+
+  # --- profile ftw: the CRS regression corpus through the stack (tests/ftw/run.sh) ---
+
+  waf-ftw: # the corpus's test setup (detection-only, PL4) + go-ftw log marker + ftw log
+    image: traefik-modsec:dev
+    profiles: [ftw]
+    environment:
+      WAF_MODE: enforce # the corpus setup switches to DetectionOnly itself
+      WAF_BODY_LIMIT: "13107200"
+      WAF_FTW_LOG: /ftwlog/ftw.log
+      WAF_FTW_REQUEST_LOG: /ftwlog/requests.jsonl
+      WAF_LOG_FORMAT: text
+      WAF_FORWARDAUTH: "true"
+    volumes:
+      - ../../tests/ftw/rules:/rules/custom/before-crs:ro
+      - ../../.cache/ftw-log:/ftwlog
+
+  httpbin: # the backend the CRS test setup uses
+    image: mccutchen/go-httpbin:2.26.0
+    profiles: [ftw]
+
+secrets:
+  waf_token:
+    file: ./waf-token # created by tests/e2e/smoke.sh; not committed

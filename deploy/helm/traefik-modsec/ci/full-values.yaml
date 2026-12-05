@@ -1,0 +1,48 @@
+# Every optional part on: used by `helm lint` / `helm template` checks.
+image:
+  repository: registry.example/traefik-modsec
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+forwardAuth: true
+token:
+  enabled: true
+serviceMonitor:
+  enabled: true
+networkPolicy:
+  enabled: true
+prometheusRule:
+  enabled: true
+grafanaDashboard:
+  enabled: true
+config:
+  version: 1
+  default_policy: default
+  defaults:
+    mode: detect-only
+  policies:
+    default: {}
+    api:
+      mode: enforce
+      allowed_content_types: [application/json]
+      rules_before_crs: [api-*.conf]
+      exclusions:
+        - name: chat messages are free text
+          remove_targets:
+            - {tag: attack-sqli, target: "ARGS:json.messages.*.content"}
+        - name: uploads take any file name
+          path_prefix: /v1/files
+          methods: [POST]
+          remove_rules: [920420]
+rules:
+  api-before.conf: |
+    SecRule REQUEST_HEADERS:X-Debug "@streq 1" "id:1001,phase:1,deny,status:400,log,msg:'debug header'"
+middlewares:
+  items:
+    - name: waf-api
+      type: plugin
+      policy: api
+      settings:
+        failMode: open
+        maxBodyBytes: 1048576
+    - name: waf-api-fa
+      type: forwardAuth
+      policy: api

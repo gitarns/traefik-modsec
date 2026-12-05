@@ -1,0 +1,21 @@
+# Tests that pass in the in-process harness (crs_corpus.rs, wire path) but fail
+# through Traefik's ForwardAuth and /v1/forwardauth (tests/ftw/run.sh --forwardauth).
+# The plugin's gaps (known-gaps.txt) apply, plus what ForwardAuth cannot convey.
+# The entry point sets http.encodeQuerySemicolons (docs/forwardauth.md); without
+# it Traefik turns ';' into '&' and about 19 more tests fail.
+920100-4  CONNECT: Traefik answers it itself (expected status 200); the WAF sees "/" and 920100 does not match, as expected
+920100-16 absolute-form target without path: Traefik rewrites it to "/" for the WAF and the backend
+920210-2  Connection header: Traefik removes it (hop-by-hop) before middlewares; never forwarded
+920210-3  same as 920210-2
+920210-4  same as 920210-2
+920210-6  same as 920210-2
+920210-7  same as 920210-2
+920272-5  rule matches as expected; status 200 expected, httpbin answers 404 (backend-specific)
+920430-5  HTTP/0.9 request line: rejected by Go before Traefik routes it
+920430-8  HTTP/4.0: rejected by Go (505) before Traefik routes it
+920640-4  rule result as expected; status 200 expected, httpbin answers 405 to POST / (backend-specific)
+931131-2  "//" in the path: Traefik cleans it for the WAF and the backend alike, defusing the RFI payload
+933100-91 client X-Forwarded-For: Traefik replaces it (untrusted source); the payload never reaches the backend
+901630-2  HTTP/1.2: ForwardAuth always calls over HTTP/1.1; the client's version is lost (920430 cannot see it)
+920430-11 same as 901630-2
+920330-1  empty User-Agent: Go's client omits an empty header, so the WAF sees it missing (920320, not 920330)

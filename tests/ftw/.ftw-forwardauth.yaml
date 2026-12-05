@@ -1,0 +1,9 @@
+# go-ftw against the compose stack's ForwardAuth entry point (tests/ftw/run.sh runs it
+# from the repository root; paths are relative to it).
+logfile: .cache/ftw-log/ftw.log
+logmarkerheadername: X-CRS-Test
+testoverride:
+  input:
+    dest_addr: 127.0.0.1
+    port: 18082
+    protocol: http

@@ -1,0 +1,10 @@
+traefik-modsec {{ .Chart.AppVersion }}: {{ .Values.replicaCount }} replica(s), policies: {{ keys .Values.config.policies | sortAlpha | join ", " }}.
+
+Check endpoint (plugin serviceUrl): {{ include "traefik-modsec.serviceUrl" . }}
+{{- if .Values.forwardAuth }}
+ForwardAuth address: {{ include "traefik-modsec.serviceUrl" . }}/v1/forwardauth?policy=<name>
+{{- end }}
+
+Policies reload from the ConfigMap without a restart; watch
+waf_ruleset_reload_failing and the pod logs after changing them:
+  kubectl -n {{ .Release.Namespace }} logs -l app.kubernetes.io/instance={{ .Release.Name }} --tail=20

@@ -1,0 +1,113 @@
+http:
+  routers:
+    app: # WAF in front, fail open
+      rule: Host(`app.localhost`)
+      entryPoints: [web]
+      middlewares: [waf]
+      service: whoami
+    app-bodyhash: # WAF in front of a backend that hashes the body it receives
+      rule: Host(`app.localhost`) && PathPrefix(`/upload`)
+      entryPoints: [web]
+      middlewares: [waf]
+      service: bodyhash
+    nowaf: # same backend without the middleware: overhead baseline
+      rule: Host(`nowaf.localhost`)
+      entryPoints: [web]
+      service: whoami
+    closed: # WAF in front, fail closed (tests/e2e/resilience.sh)
+      rule: Host(`closed.localhost`)
+      entryPoints: [web]
+      middlewares: [waf-closed]
+      service: whoami
+    open-dead: # service unreachable, fail open: must pass
+      rule: Host(`open-dead.localhost`)
+      entryPoints: [web]
+      middlewares: [waf-dead-open]
+      service: whoami
+    closed-dead: # service unreachable, fail closed: must be 503
+      rule: Host(`closed-dead.localhost`)
+      entryPoints: [web]
+      middlewares: [waf-dead-closed]
+      service: whoami
+
+    watch: # the detect-only policy
+      rule: Host(`watch.localhost`)
+      entryPoints: [web]
+      middlewares: [waf-watch]
+      service: whoami
+
+    ftw: # everything on the ftw entry point (profile ftw), whatever the Host
+      rule: PathPrefix(`/`)
+      entryPoints: [ftw]
+      middlewares: [waf-ftw]
+      service: httpbin
+
+    ftw-forwardauth: # the same through ForwardAuth and /v1/forwardauth
+      rule: PathPrefix(`/`)
+      entryPoints: [ftwfa]
+      middlewares: [waf-ftw-forwardauth]
+      service: httpbin
+
+  middlewares:
+    waf-ftw-forwardauth:
+      forwardAuth:
+        address: http://waf-ftw:8080/v1/forwardauth
+        trustForwardHeader: false # required: Traefik then drops client X-Forwarded-*
+        forwardBody: true
+        maxBodySize: 13107200
+    waf-ftw:
+      plugin:
+        modsec:
+          serviceUrl: http://waf-ftw:8080
+          failMode: closed # a service failure must show, not pass silently
+          timeoutMs: 5000
+          maxBodyBytes: 13107200
+    waf:
+      plugin:
+        modsec:
+          serviceUrl: http://waf:8080
+          tokenFile: /run/secrets/waf_token
+          timeoutMs: 200
+          maxBodyBytes: 65536
+          bodyOverflow: truncate
+          skipPaths: ["/healthz"]
+          forwardScoreHeader: X-Waf-Score
+    waf-watch:
+      plugin:
+        modsec:
+          serviceUrl: http://waf:8080
+          tokenFile: /run/secrets/waf_token
+          policy: watch
+          timeoutMs: 200
+          forwardScoreHeader: X-Waf-Score
+    waf-closed:
+      plugin:
+        modsec:
+          serviceUrl: http://waf:8080
+          tokenFile: /run/secrets/waf_token
+          timeoutMs: 200
+          failMode: closed
+    waf-dead-open:
+      plugin:
+        modsec:
+          serviceUrl: http://waf-dead.invalid:8080
+          failMode: open
+    waf-dead-closed:
+      plugin:
+        modsec:
+          serviceUrl: http://waf-dead.invalid:8080
+          failMode: closed
+
+  services:
+    httpbin:
+      loadBalancer:
+        servers:
+          - url: http://httpbin:8080
+    bodyhash:
+      loadBalancer:
+        servers:
+          - url: http://bodyhash
+    whoami:
+      loadBalancer:
+        servers:
+          - url: http://whoami

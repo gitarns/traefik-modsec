@@ -1,0 +1,13 @@
+[package]
+name = "waf-protocol"
+description = "Wire format between the Traefik plugin and the WAF service (protocol v1)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

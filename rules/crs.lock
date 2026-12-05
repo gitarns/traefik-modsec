@@ -1,0 +1,7 @@
+# Pinned OWASP CRS release, written by scripts/fetch-crs.sh after a verified fetch.
+version: 4.31.0
+archive: coreruleset-4.31.0-minimal.tar.gz
+url: https://github.com/coreruleset/coreruleset/releases/download/v4.31.0/coreruleset-4.31.0-minimal.tar.gz
+sha256: 70e8c32ea5b57962a9081c74b738a498dcd299b1fc32099de6444b8ca5cdd8f5
+key_fingerprint: 36006F0E0BA167832158821138EEACA1AB8A6E72
+source_sha256: ee97340420db67e0c090240dd1ece46a1e0636e959c0d4747491c971538da886

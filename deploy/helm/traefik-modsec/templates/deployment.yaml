@@ -1,0 +1,158 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "traefik-modsec.fullname" . }}
+  labels:
+    {{- include "traefik-modsec.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "traefik-modsec.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "traefik-modsec.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              {{- include "traefik-modsec.selectorLabels" . | nindent 14 }}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "traefik-modsec.selectorLabels" . | nindent 14 }}
+      {{- end }}
+      containers:
+        - name: traefik-modsec
+          image: {{ include "traefik-modsec.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: check
+              containerPort: 8080
+              protocol: TCP
+            - name: admin
+              containerPort: 9090
+              protocol: TCP
+          env:
+            - name: WAF_CONFIG
+              value: /etc/traefik-modsec/waf.yaml
+            - name: WAF_BODY_LIMIT
+              value: {{ .Values.bodyLimit | int64 | quote }}
+            {{- with .Values.maxInflight }}
+            - name: WAF_MAX_INFLIGHT
+              value: {{ . | quote }}
+            {{- end }}
+            - name: WAF_RELOAD_INTERVAL
+              value: {{ .Values.reload.intervalSeconds | quote }}
+            - name: WAF_SHUTDOWN_DELAY
+              value: {{ .Values.shutdownDelaySeconds | quote }}
+            - name: WAF_LOG_FORMAT
+              value: {{ .Values.logFormat | quote }}
+            {{- if .Values.forwardAuth }}
+            - name: WAF_FORWARDAUTH
+              value: "true"
+            {{- end }}
+            {{- if .Values.audit.matchedData }}
+            - name: WAF_AUDIT_MATCHED_DATA
+              value: "true"
+            {{- end }}
+            {{- if .Values.audit.query }}
+            - name: WAF_AUDIT_QUERY
+              value: "true"
+            {{- end }}
+            {{- if .Values.token.enabled }}
+            - name: WAF_TOKEN_FILE
+              value: /var/run/secrets/traefik-modsec/{{ .Values.token.secretKey }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: admin
+            periodSeconds: {{ .Values.probes.startup.periodSeconds }}
+            failureThreshold: {{ .Values.probes.startup.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: admin
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: admin
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            # The whole directory, not subPath: ConfigMap updates then reach
+            # the pod, and the service reloads them.
+            - name: config
+              mountPath: /etc/traefik-modsec
+              readOnly: true
+            {{- if .Values.token.enabled }}
+            - name: token
+              mountPath: /var/run/secrets/traefik-modsec
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "traefik-modsec.fullname" . }}
+        {{- if .Values.token.enabled }}
+        - name: token
+          secret:
+            secretName: {{ include "traefik-modsec.tokenSecret" . }}
+            items:
+              - key: {{ .Values.token.secretKey }}
+                path: {{ .Values.token.secretKey }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

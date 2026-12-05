@@ -1,0 +1,5 @@
+/target/
+/.cache/
+/rules/crs/
+/rules/crs-tests/
+/deploy/compose/waf-token
