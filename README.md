@@ -93,7 +93,6 @@ the Docker VM shares `/Users`, not `/var/folders` or `/tmp`.
 | Rust | 1.100.1 | `rust-toolchain.toml`, `scripts/dev.sh` |
 | Go (go-ftw, test backend) | 1.27.4 | `.github/workflows/ci.yml`, `deploy/compose` |
 | Plugin | commit in `plugin.lock` | `scripts/fetch-plugin.sh` |
-| Traefik (target) | v3.7.13 | prod-saas |
 | Base images | rust:1.100.1-slim-bookworm, distroless/cc-debian12:nonroot (by digest) | `Dockerfile` |
 
 ## CI and releases
