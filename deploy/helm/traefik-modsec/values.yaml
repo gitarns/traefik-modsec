@@ -4,7 +4,7 @@
 replicaCount: 2
 
 image:
-  repository: ghcr.io/gitarns/traefik-modsec # not published yet
+  repository: ghcr.io/gitarns/traefik-modsec
   tag: "" # defaults to the chart's appVersion
   digest: "" # sha256:…; takes precedence over the tag
   pullPolicy: IfNotPresent
@@ -166,6 +166,27 @@ networkPolicy:
 #       - name: waf-api-fa
 #         type: forwardAuth
 #         policy: api
+# The Traefik plugin's source as a ConfigMap, for Traefik to mount as a local
+# plugin: the plugin commit this chart version was tested with (plugin.lock of
+# the service repository, copied into files/plugin/ when the chart is
+# packaged). Traefik chart values to use it:
+#   experimental:
+#     localPlugins:
+#       modsec:
+#         moduleName: github.com/gitarns/traefik-modsec-plugin
+#         mountPath: /plugins-local/src/github.com/gitarns/traefik-modsec-plugin
+#         type: localPath
+#         volumeName: traefik-modsec-plugin
+#   deployment:
+#     additionalVolumes:
+#       - name: traefik-modsec-plugin
+#         configMap: {name: traefik-modsec-plugin}
+plugin:
+  configMap:
+    enabled: false
+    name: traefik-modsec-plugin
+    namespace: "" # Traefik's namespace; defaults to the release namespace
+
 middlewares:
   pluginName: modsec
   namespace: "" # defaults to the release namespace

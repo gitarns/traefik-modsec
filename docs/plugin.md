@@ -21,6 +21,34 @@ from `main`) with each plugin commit. A protocol change therefore goes:
 2. the plugin moves, and its CI passes against the service;
 3. `plugin.lock` is bumped here.
 
+## Installing it from the Helm chart
+
+The chart can create a ConfigMap holding the plugin source it was tested with
+(`plugin.configMap.enabled`, in Traefik's namespace). Traefik's chart then
+mounts it as a local plugin:
+
+```yaml
+# traefik-modsec chart
+plugin:
+  configMap: {enabled: true, namespace: traefik}
+
+# Traefik chart
+experimental:
+  localPlugins:
+    modsec:
+      moduleName: github.com/gitarns/traefik-modsec-plugin
+      mountPath: /plugins-local/src/github.com/gitarns/traefik-modsec-plugin
+      type: localPath
+      volumeName: traefik-modsec-plugin
+deployment:
+  additionalVolumes:
+    - name: traefik-modsec-plugin
+      configMap: {name: traefik-modsec-plugin}
+```
+
+Traefik reads the plugin at startup: after a chart upgrade that changes the
+plugin, restart Traefik. `tests/kind/run.sh` installs it this way.
+
 ## Traefik settings that matter
 
 On the entry points that use the plugin:

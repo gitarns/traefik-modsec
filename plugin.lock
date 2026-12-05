@@ -1,4 +1,4 @@
 # Plugin commit the end-to-end tests run (scripts/fetch-plugin.sh).
 # Bump it after a plugin change: the plugin's own CI runs these tests first.
 repo: https://github.com/gitarns/traefik-modsec-plugin
-commit: f3d79dbf5598daff127dfff170c657ed20cb1bed
+commit: 3a43cb10c711933d7e96f91c8cd40a3af6d4fefd

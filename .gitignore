@@ -3,3 +3,4 @@
 /rules/crs/
 /rules/crs-tests/
 /deploy/compose/waf-token
+/deploy/helm/traefik-modsec/files/plugin/

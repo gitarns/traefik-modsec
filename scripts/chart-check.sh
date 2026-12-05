@@ -10,6 +10,7 @@ chart=deploy/helm/traefik-modsec
 out=.cache/chart # under the repository: Docker on macOS shares /Users only
 KUBECONFORM_IMAGE=${KUBECONFORM_IMAGE:-ghcr.io/yannh/kubeconform:v0.7.0}
 rm -rf "$out" && mkdir -p "$out/config"
+scripts/chart-plugin.sh
 
 helm lint --strict "$chart"
 helm lint --strict "$chart" -f "$chart/ci/full-values.yaml"

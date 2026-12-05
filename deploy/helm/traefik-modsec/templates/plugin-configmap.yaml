@@ -1,0 +1,21 @@
+{{- with .Values.plugin.configMap }}
+{{- if .enabled }}
+{{- $files := list "go.mod" ".traefik.yml" "modsec.go" "LICENSE" }}
+{{- if not ($.Files.Get "files/plugin/modsec.go") }}
+{{- fail "plugin.configMap: files/plugin/ is empty (the chart was packaged without the plugin: scripts/chart-plugin.sh)" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .name }}
+  namespace: {{ default $.Release.Namespace .namespace }}
+  labels:
+    {{- include "traefik-modsec.labels" $ | nindent 4 }}
+  annotations:
+    traefik-modsec/plugin-commit: {{ $.Files.Get "files/plugin/COMMIT" | trim | quote }}
+data:
+  {{- range $files }}
+  {{ . }}: {{ $.Files.Get (printf "files/plugin/%s" .) | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}

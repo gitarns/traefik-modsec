@@ -46,3 +46,5 @@ middlewares:
     - name: waf-api-fa
       type: forwardAuth
       policy: api
+plugin:
+  configMap: {enabled: true, namespace: traefik}

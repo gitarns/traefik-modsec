@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Helm chart on a local kind cluster, end to end: Traefik v3.7.13 (Traefik
-# chart, plugin mounted inline) -> Middlewares created by our chart (plugin
+# chart, plugin mounted from our chart's ConfigMap) -> Middlewares created by our chart (plugin
 # and ForwardAuth) -> traefik-modsec -> whoami. Checks verdicts, policies,
 # NetworkPolicy, reload through the ConfigMap, and a rollout restart under
 # traffic.
@@ -16,7 +16,7 @@ export KUBECONFIG=$PWD/.cache/kind.kubeconfig
 ctx=kind-$cluster
 k() { kubectl --context "$ctx" "$@"; }
 h() { helm --kube-context "$ctx" "$@"; }
-TRAEFIK_CHART_VERSION=${TRAEFIK_CHART_VERSION:-43.1.0}
+TRAEFIK_CHART_VERSION=${TRAEFIK_CHART_VERSION:-41.6.1}
 work=.cache/kind
 mkdir -p "$work"
 
@@ -26,30 +26,34 @@ kind get clusters 2>/dev/null | grep -qx "$cluster" \
 docker build -q -t traefik-modsec:dev . >/dev/null
 kind load docker-image traefik-modsec:dev --name "$cluster" >/dev/null
 
-# --- Traefik, with the plugin source (plugin.lock, or PLUGIN_DIR) as an inline local plugin ---
-plugin_dir=$(scripts/fetch-plugin.sh)
-python3 - "$work/traefik-values.yaml" "$plugin_dir" <<'PY'
-import json, sys
-src = {name: open(f"{sys.argv[2]}/{name}").read() for name in ("go.mod", ".traefik.yml", "modsec.go")}
-values = {
-    "image": {"tag": "v3.7.13"},
-    "gateway": {"enabled": False},
-    "providers": {"kubernetesGateway": {"enabled": False},
-                  "kubernetesCRD": {"enabled": True}, "kubernetesIngress": {"enabled": False}},
-    "ingressRoute": {"dashboard": {"enabled": False}},
-    "service": {"spec": {"type": "ClusterIP"}},
-    "additionalArguments": ["--entryPoints.web.http.encodeQuerySemicolons=true"],
-    "experimental": {"localPlugins": {"modsec": {
-        "moduleName": "github.com/gitarns/traefik-modsec-plugin",
-        "mountPath": "/plugins-local/src/github.com/gitarns/traefik-modsec-plugin",
-        "type": "inlinePlugin",
-        "source": src,
-    }}},
-}
-json.dump(values, open(sys.argv[1], "w"))  # JSON is YAML
-PY
+# --- Traefik, with the plugin mounted from the ConfigMap our chart creates in
+# its namespace (plugin.configMap), as lighton-platform does ---
+scripts/chart-plugin.sh
+cat > "$work/traefik-values.yaml" <<'YAML'
+image: {tag: v3.7.13}
+gateway: {enabled: false}
+providers:
+  kubernetesGateway: {enabled: false}
+  kubernetesCRD: {enabled: true}
+  kubernetesIngress: {enabled: false}
+ingressRoute: {dashboard: {enabled: false}}
+service: {spec: {type: ClusterIP}}
+additionalArguments: ["--entryPoints.web.http.encodeQuerySemicolons=true"]
+experimental:
+  localPlugins:
+    modsec:
+      moduleName: github.com/gitarns/traefik-modsec-plugin
+      mountPath: /plugins-local/src/github.com/gitarns/traefik-modsec-plugin
+      type: localPath
+      volumeName: traefik-modsec-plugin
+deployment:
+  additionalVolumes:
+    - name: traefik-modsec-plugin
+      configMap: {name: traefik-modsec-plugin}
+YAML
+# No --wait: the pod starts once our chart has created the plugin ConfigMap.
 h upgrade --install traefik traefik --repo https://traefik.github.io/charts --version "$TRAEFIK_CHART_VERSION" \
-  -n traefik --create-namespace -f "$work/traefik-values.yaml" --wait --timeout 5m >/dev/null
+  -n traefik --create-namespace -f "$work/traefik-values.yaml" >/dev/null
 
 # --- traefik-modsec, from this repository's chart ---
 cat > "$work/waf-values.yaml" <<'YAML'
@@ -58,6 +62,7 @@ forwardAuth: true
 networkPolicy: {enabled: true}
 reload: {intervalSeconds: 2}
 shutdownDelaySeconds: 3
+plugin: {configMap: {enabled: true, namespace: traefik}}
 config:
   version: 1
   defaults: {mode: enforce}
@@ -78,6 +83,7 @@ middlewares:
 YAML
 install_waf() { h upgrade --install waf deploy/helm/traefik-modsec -n waf --create-namespace -f "$work/waf-values.yaml" "$@" >/dev/null; }
 install_waf --wait --timeout 3m
+k -n traefik rollout status deploy/traefik --timeout 3m >/dev/null
 
 k -n waf apply -f - >/dev/null <<'YAML'
 apiVersion: apps/v1
@@ -110,12 +116,22 @@ YAML
 k -n waf rollout status deploy/whoami --timeout 2m >/dev/null
 
 # Port-forwards: Traefik's web entry point, and one service pod's admin port.
+# Old pods (a previous run's ReplicaSet) may still be terminating: a port-forward
+# bound to one dies with it.
+for _ in $(seq 1 120); do
+  [ "$(k get pods -A -l 'app.kubernetes.io/name in (traefik,traefik-modsec)' --no-headers | grep -vc Running)" = 0 ] \
+    && [ "$(k -n traefik get pods -l app.kubernetes.io/name=traefik --no-headers | wc -l | tr -d ' ')" = 1 ] && break
+  sleep 1
+done
+# kubectl port-forward exits when its pod goes away or a stream errors: restart it.
+forward() { while true; do k "$@" >/dev/null 2>&1; sleep 0.5; done; }
 pkill -f "port-forward.*$ctx" 2>/dev/null || true
-k -n traefik port-forward svc/traefik 18100:80 >/dev/null 2>&1 &
+forward -n traefik port-forward svc/traefik 18100:80 &
 pf1=$!
-k -n waf port-forward svc/waf-traefik-modsec 18190:9090 >/dev/null 2>&1 &
+forward -n waf port-forward svc/waf-traefik-modsec 18190:9090 &
 pf2=$!
-trap 'kill $pf1 $pf2 2>/dev/null || true' EXIT
+disown $pf1 $pf2
+trap 'kill $pf1 $pf2 2>/dev/null; pkill -f "port-forward.*$ctx" 2>/dev/null || true' EXIT
 traefik=http://127.0.0.1:18100
 admin=http://127.0.0.1:18190
 # Until Traefik has the whoami endpoints (before that: 503, no available server).
