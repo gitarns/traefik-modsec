@@ -118,7 +118,10 @@ pf2=$!
 trap 'kill $pf1 $pf2 2>/dev/null || true' EXIT
 traefik=http://127.0.0.1:18100
 admin=http://127.0.0.1:18190
-for _ in $(seq 1 60); do curl -s -o /dev/null -H 'Host: app.localhost' "$traefik/" && break; sleep 1; done
+# Until Traefik has the whoami endpoints (before that: 503, no available server).
+for _ in $(seq 1 90); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: app.localhost' "$traefik/")" = 200 ] && break; sleep 1
+done
 for _ in $(seq 1 30); do curl -sf -o /dev/null "$admin/readyz" && break; sleep 1; done
 
 pass=0 fail=0
