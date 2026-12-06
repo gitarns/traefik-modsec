@@ -41,7 +41,7 @@ Status: plan, 2026-12-05. The repository is not created yet (hosting and visibil
 | Rules | OWASP CRS v4.31.0 (2026-11-23), `-minimal` release archive (rules + `crs-setup.conf.example`), GPG signature verified at build time; source: github.com/coreruleset/coreruleset (Apache-2.0) | The standard open-source ruleset. Application exclusion sets exist as CRS plugins (github.com/coreruleset/*-plugin); none for LLM APIs, so we write ours |
 | Service | Rust, `tokio` + `axum`/`hyper`, `arc-swap`, `prometheus-client`, `tracing` | Async I/O. The engine is synchronous and CPU-bound: run it on a bounded blocking pool |
 | Traefik integration | Go plugin run by Traefik's built-in interpreter (Yaegi), distributed as a local plugin; ForwardAuth as the fallback | Traefik plugins are Go source (Yaegi) or WASM. A Rust WASM plugin would run the WAF inside Traefik again, the slow path. A thin Go client keeps Traefik's work small |
-| Reference Traefik | v3.7.13 (prod-saas) | The version we run |
+| Reference Traefik | v3.7.13 | The version we run |
 
 Known engine gaps to track:
 
@@ -324,7 +324,7 @@ Behaviour:
   - the lighton chart attaches the middleware per Ingress (router middleware annotation) with a
     policy per host.
 - **Client IP:**
-  - prod-saas Traefik uses `externalTrafficPolicy: Local`, but the Scaleway Load Balancer has no proxy
+  - Production Traefik uses `externalTrafficPolicy: Local`, but the cloud load balancer has no proxy
     protocol and Traefik has no access log. Whether Traefik sees real client addresses is unverified
     (phase 0).
   - If it doesn't: enable proxy protocol v2 on the Load Balancer, and
@@ -350,13 +350,13 @@ figures. A drop fails the build, the same practice as the engine.
 
 | Phase | Content | Done when | Rough duration |
 | --- | --- | --- | --- |
-| 0. Setup | Toolchains (rustup, Go, yaegi, go-ftw, k6; kind optional, compose is enough); workspace skeleton; pin versions (zentinel-modsec 0.16.0, CRS v4 release, Traefik v3.7.13); CI draft; check the client-IP path on prod-saas | `cargo build` and `go test` run in CI; versions pinned; client-IP finding written down | 2–3 days |
+| 0. Setup | Toolchains (rustup, Go, yaegi, go-ftw, k6; kind optional, compose is enough); workspace skeleton; pin versions (zentinel-modsec 0.16.0, CRS v4 release, Traefik v3.7.13); CI draft; check the client-IP path in production | `cargo build` and `go test` run in CI; versions pinned; client-IP finding written down | 2–3 days |
 | 1. Service MVP | `/v1/check` with framing; one policy; CRS loaded; detection-only / on; verdicts; JSON audit; metrics; health; unit tests; mapping-conformance harness | mapping conformance within a few cases of the engine-level count, every gap explained; p99 of the check < 1 ms for small requests on a laptop | 1–2 weeks |
 | 2. Plugin MVP | Go plugin: body buffer and restore, limits, skip rules, fail modes, token; compose stack (Traefik + local plugin + service + whoami) | plugin tests green under `yaegi test`; an attack request blocked end to end; fail open/closed verified; plugin overhead measured | 1 week |
 | 3. Conformance and performance | go-ftw through the stack (ftw log writer); k6 scenarios; resilience tests | end-to-end pass count published and matching the mapping level; latency and throughput budget written down (target: p99 added latency < 5 ms at expected peak load) | 1 week |
 | 4. Policies and operations | multiple policies; YAML exclusions; hot reload; `/v1/forwardauth`; overload protection; redaction; image hardening; Helm chart; Grafana dashboard; docs | chart installs on kind/dev; reload proven; ForwardAuth path tested with go-ftw | 1–2 weeks |
 | 5. Platform integration | `lighton-platform` component, Traefik local plugin, Cilium/Kyverno, middleware per Ingress in the lighton chart; dev cluster | dev cluster traffic through the WAF in detection-only, events in Quickwit, dashboard live | 1 week |
-| 6. Rollout on prod-saas | detection-only for 2–4 weeks; false-positive analysis from audit events; exclusions (LLM prompt and upload routes first); blocking per route; runbook | blocking on the agreed routes; false-positive rate and latency within the agreed limits | 2–4 weeks (calendar) |
+| 6. Rollout in production | detection-only for 2–4 weeks; false-positive analysis from audit events; exclusions (LLM prompt and upload routes first); blocking per route; runbook | blocking on the agreed routes; false-positive rate and latency within the agreed limits | 2–4 weeks (calendar) |
 
 Building it: about 6–8 weeks of work, then the tuning period.
 
@@ -399,7 +399,7 @@ Building it: about 6–8 weeks of work, then the tuning period.
   - The service gained test-only `WAF_FTW_LOG` and `WAF_FTW_REQUEST_LOG`.
   - Resilience: 12/12 (hang, stop, restart, overload, both fail modes).
   - k6 mix: +2.7 ms p99 at 1,500 req/s. Budget and sizing are in docs/conformance.md.
-  - Open: production sizing needs prod-saas peak rates and body sizes. Bad-config reload is tested
+  - Open: production sizing needs production peak rates and body sizes. Bad-config reload is tested
     in phase 4.
 - **Phase 4 done.** The chart is installed and checked on kind (`tests/kind/run.sh`, 17 checks):
   - Traefik v3.7.13 with the plugin mounted inline, our Middlewares (plugin and ForwardAuth);
@@ -450,13 +450,13 @@ Building it: about 6–8 weeks of work, then the tuning period.
   - lighton-platform 1.1.0: `components.waf` (service `waf` in `platform`, detect-only, Cilium
     Traefik → waf:8080, ServiceMonitor, alert rules, dashboard by URL), Traefik
     `encodeQuerySemicolons`; lighton 1.4.0: `ingress.waf` (Middleware per instance).
-  - prod-saas: WAF live in detect-only on the `lighton` instance (audit events with the real client
+  - Production: WAF live in detect-only on the `lighton` instance (audit events with the real client
     IP), and PROXY protocol v2 on the load balancer (Traefik saw every client as 172.16.x.x, its
     private network). Argo CD ordering issues met and fixed: HANDOFF.md of dev-env (lighton 1.4.1
     puts the Middleware in sync wave -1).
   - Checked on kind with the lighton-platform chart and the lighton Ingress: plugin loaded,
     verdicts and audit events. Found there: the dependency alias renamed the pods' label (fixed
-    with `nameOverride`, tested); Traefik ready in 11 s with the plugin (prod-saas today: 10 s).
+    with `nameOverride`, tested); Traefik ready in 11 s with the plugin (production today: 10 s).
 
 ## 11. Risks
 
@@ -470,7 +470,7 @@ Building it: about 6–8 weeks of work, then the tuning period.
 | Added latency and a new dependency on the request path | Tight timeout; fail open by default; 2+ replicas, PDB, spread; overload protection |
 | Inspection CPU grows with body size (~120 µs/KiB measured; 100 KiB prompt ≈ 12 ms) | Inspect limit per route; exclusions on prompt fields; PGO; size replicas on measured cost |
 | Body buffering in Traefik (memory, uploads) | Inspect up to a limit, stream the rest; skip rules for upload routes |
-| Client IP not real (Load Balancer without proxy protocol) | Confirmed on prod-saas (traces: 172.16.x.x); proxy protocol v2 + Traefik trusted IPs (phase 5) |
+| Client IP not real (Load Balancer without proxy protocol) | Confirmed in production (traces: 172.16.x.x); proxy protocol v2 + Traefik trusted IPs (phase 5) |
 | A router whose middleware cannot be built is not served (plugin missing, CRD late) | Platform (plugin) before instances (`ingress.waf`); at Traefik start, Ingress routes using a CRD middleware can miss it for a moment: rolling restarts with 2 replicas |
 | Personal data in audit logs (prompts, query strings) | No matched data and redacted query strings by default; audit retention aligned with the logs' TTL |
 | CRS upgrades changing behaviour | CRS pinned in the image; conformance and false-positive replay in CI before each bump |

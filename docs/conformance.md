@@ -200,6 +200,6 @@ All checks passed: every attack got 403, everything else 200.
   engine alone. Add the HTTP layer and the plugin side in Traefik.
 - **Long prompts dominate.** At ~120 µs per KiB, the inspect limit on chat routes
   is the main lever: 64 KiB caps a check at about 8 ms.
-- **To size prod-saas:** take the peak request rate and body sizes from
+- **To size production:** take the peak request rate and body sizes from
   Traefik's metrics (not collected yet), then plan 2+ replicas with headroom
   for the 503 overload path not to trigger.
