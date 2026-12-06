@@ -253,9 +253,15 @@ impl App {
         };
         let worker = self.clone();
         let p = policy.clone();
+        // The go-ftw log lists the logdata of allowed requests too.
+        let details = if self.0.cfg.ftw_log.is_some() {
+            waf_core::Details::Always
+        } else {
+            waf_core::Details::OnVerdict
+        };
         let result = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let out = p.check(&meta, &body)?;
+            let out = p.check_with(&meta, &body, details)?;
             worker.record(&p, &meta, &out);
             Ok::<_, waf_core::CheckError>(out.response)
         })

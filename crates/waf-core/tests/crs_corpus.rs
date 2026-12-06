@@ -335,7 +335,7 @@ fn wire_matches_with(
     tamper(&mut meta);
     let frame = encode(&meta, &body);
     let (meta, body) = decode(&frame).expect("own frame decodes");
-    let out = p.check(&meta, body).ok()?;
+    let out = p.check_with(&meta, body, waf_core::Details::Always).ok()?;
     let logged = out.response.rules.iter().map(|r| r.id.clone()).collect();
     Some((out.matched_rules, logged))
 }

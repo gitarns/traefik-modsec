@@ -244,8 +244,20 @@ impl Policy {
         self.engine.rule_count()
     }
 
-    /// Inspect one request: headers (phase 1), then the body (phase 2).
+    /// Inspect one request: headers (phase 1), then the body (phase 2). The
+    /// details (`matched_rules`, `matched_vars`, `logdata`) are filled in
+    /// only when the verdict is not `allow`: see [`Details`].
     pub fn check(&self, meta: &CheckMeta, body: &[u8]) -> Result<Outcome, CheckError> {
+        self.check_with(meta, body, Details::OnVerdict)
+    }
+
+    /// [`Policy::check`], choosing when the details are filled in.
+    pub fn check_with(
+        &self,
+        meta: &CheckMeta,
+        body: &[u8],
+        details: Details,
+    ) -> Result<Outcome, CheckError> {
         let start = Instant::now();
         let mut tx = self.engine.new_transaction();
         tx.set_unique_id(&meta.id);
@@ -300,17 +312,30 @@ impl Policy {
             threshold: tx_int(tx.tx().values("inbound_anomaly_score_threshold")),
         };
 
-        let matched_vars = tx
-            .matched_data()
-            .iter()
-            .filter_map(|m| {
-                Some(MatchedVar {
-                    rule_id: m.rule_id.clone()?,
-                    variable: m.variable.clone(),
-                    value: m.value.clone(),
-                })
-            })
-            .collect();
+        // Copying every match out of the transaction costs several percent of
+        // a benign check, and only audit events (deny, detect) read it.
+        let full = details == Details::Always || action != Action::Allow;
+        let (matched_rules, matched_vars, logdata) = if full {
+            (
+                tx.matched_rules().to_vec(),
+                tx.matched_data()
+                    .iter()
+                    .filter_map(|m| {
+                        Some(MatchedVar {
+                            rule_id: m.rule_id.clone()?,
+                            variable: m.variable.clone(),
+                            value: m.value.clone(),
+                        })
+                    })
+                    .collect(),
+                tx.messages()
+                    .iter()
+                    .filter_map(|m| Some((m.rule_id.clone()?, m.data.clone()?)))
+                    .collect(),
+            )
+        } else {
+            Default::default()
+        };
 
         Ok(Outcome {
             response: CheckResponse {
@@ -321,13 +346,9 @@ impl Policy {
                 rules,
                 us: start.elapsed().as_micros() as u64,
             },
-            matched_rules: tx.matched_rules().to_vec(),
+            matched_rules,
             matched_vars,
-            logdata: tx
-                .messages()
-                .iter()
-                .filter_map(|m| Some((m.rule_id.clone()?, m.data.clone()?)))
-                .collect(),
+            logdata,
         })
     }
 }
@@ -403,11 +424,22 @@ pub enum SetError {
     NoDefault(String),
 }
 
+/// When [`Policy::check_with`] fills in an [`Outcome`]'s details.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Details {
+    /// Only for a `deny` or `detect` verdict; empty for `allow`.
+    #[default]
+    OnVerdict,
+    /// For every verdict (tests, the go-ftw log).
+    Always,
+}
+
 /// Result of a check: the wire response plus what only the service sees.
 #[derive(Debug, Clone)]
 pub struct Outcome {
     pub response: CheckResponse,
     /// Every rule that matched, `nolog` ones included (the response lists logged rules only).
+    /// This and the next two are empty for `allow` unless [`Details::Always`].
     pub matched_rules: Vec<String>,
     /// Which variable each rule matched, and its value after transformations.
     /// The value is request data: audit only when explicitly enabled, redacted.
