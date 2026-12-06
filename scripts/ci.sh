@@ -23,6 +23,9 @@ if [ "$mode" != "--e2e-only" ]; then
   $dev cargo clippy --workspace --all-targets --locked -- -D warnings
   $dev cargo test --workspace --locked
 
+  step "Custom rules example: verdicts"
+  examples/custom-rules/test.sh
+
   step "Helm chart: lint, schemas, rendered configuration loads"
   scripts/chart-check.sh
 

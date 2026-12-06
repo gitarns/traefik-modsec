@@ -30,6 +30,7 @@ See [PLAN.md](PLAN.md) for the design and the phases.
 | `tests/load/` | Added latency (`overhead.sh`, hey) and a traffic mix (`k6.sh`) |
 | `rules/base/` | Directives loaded before CRS (body processors, parse errors) |
 | `rules/custom/` | Our rules and exclusions |
+| `examples/custom-rules/` | Custom rules example: deny, scoring, exclusions, with a verdict test |
 | `rules/crs.lock` | Pinned CRS release: version, URL, sha256, signing key |
 | `rules/crs/` | Unpacked CRS (fetched, not committed) |
 | `rules/crs-tests/` | CRS regression corpus (fetched with `--with-tests`, not committed) |
@@ -84,6 +85,87 @@ matches no attack rule; your own rule files are also checked strictly.
 With Colima or Docker Desktop, keep the checkout under your home directory:
 the Docker VM shares `/Users`, not `/var/folders` or `/tmp`.
 
+## Custom rules
+
+Your own SecLang rules load with the CRS, in two places per policy:
+- `rules_before_crs`: rules evaluated with the CRS (blocks, scoring rules,
+  runtime `ctl:` exclusions);
+- `rules_after_crs`: configure-time changes to CRS rules
+  (`SecRuleRemoveById`, `SecRuleUpdateTargetById`, ...).
+
+Paths and globs are relative to `waf.yaml`. A complete, tested example is in
+[examples/custom-rules/](examples/custom-rules/) (`test.sh` checks each
+rule's verdict; CI runs it).
+
+```yaml
+# waf.yaml
+version: 1
+defaults: {mode: enforce}
+policies:
+  default:
+    rules_before_crs: [custom/before-crs.conf]
+    rules_after_crs: [custom/after-crs.conf]
+```
+
+```
+# custom/before-crs.conf
+# Deny outright: scanners announcing themselves.
+SecRule REQUEST_HEADERS:User-Agent "@pm sqlmap nikto nuclei" \
+    "id:1000,phase:1,deny,status:403,log,t:none,t:lowercase,\
+    msg:'Scanner user agent',tag:'custom/scanner',severity:'CRITICAL'"
+
+# Add to the anomaly score instead (the CRS way): the policy's threshold and
+# detect-only mode then apply as for any CRS rule. Phase 2: the CRS resets the
+# scores in phase 1 and adds them up at the end of phase 2.
+SecRule REQUEST_FILENAME "@beginsWith /internal/" \
+    "id:1001,phase:2,pass,log,t:none,\
+    msg:'Internal path requested from outside',tag:'custom/internal',severity:'CRITICAL',\
+    setvar:'tx.inbound_anomaly_score_pl1=+%{tx.critical_anomaly_score}'"
+
+# Runtime exclusion: no SQL injection rules on the search box's "q" argument.
+SecRule REQUEST_FILENAME "@streq /search" \
+    "id:1100,phase:1,pass,nolog,t:none,ctl:ruleRemoveTargetByTag=attack-sqli;ARGS:q"
+```
+
+```
+# custom/after-crs.conf
+# Configure-time exclusions, after the CRS rules exist.
+SecRuleRemoveById 920350
+SecRuleUpdateTargetById 941100 "!ARGS:html_body"
+```
+
+With the Helm chart, put the files under `rules:` and reference them by name
+in `config:` (they are mounted next to `waf.yaml`):
+
+```yaml
+rules:
+  scanners.conf: |
+    SecRule REQUEST_HEADERS:User-Agent "@pm sqlmap nikto nuclei" \
+        "id:1000,phase:1,deny,status:403,log,t:none,t:lowercase,msg:'Scanner user agent'"
+config:
+  version: 1
+  policies:
+    default:
+      rules_before_crs: [scanners.conf]
+```
+
+Without `WAF_CONFIG`, the single policy loads `rules/custom/before-crs/*.conf`
+and `rules/custom/after-crs/*.conf` (`/rules/custom/...` in the image).
+
+Rules of thumb:
+- use ids 1-89999; your files are checked strictly at load and reload, and
+  a file that does not load is refused (the previous policies keep serving);
+- prefer the YAML `exclusions:` of a policy for false positives
+  ([docs/tuning.md](docs/tuning.md)); write `ctl:` rules only for what it
+  cannot express;
+- a rule that adds to the anomaly score must run in phase 2 or later: the CRS
+  resets the scores in phase 1 and compares them with the threshold at the
+  end of phase 2;
+- in a `detect-only` policy, `deny` rules report `detect` instead of
+  blocking;
+- write a literal backslash in an operator argument as `\x5c`;
+- validate before shipping: `WAF_CONFIG=waf.yaml traefik-modsec --check`.
+
 ## Pinned versions
 
 | Component | Version | Where |
@@ -106,6 +188,11 @@ GitHub Actions (`.github/workflows/`):
   - the image to `ghcr.io/gitarns/traefik-modsec:X.Y.Z` (amd64 and arm64,
     SBOM and provenance);
   - the chart to `oci://ghcr.io/gitarns/charts/traefik-modsec`.
+- `crs-update`, weekly (and on demand, optionally with a version): when
+  OWASP CRS has a newer release than `rules/crs.lock`, it bumps the version,
+  fetches and verifies the release (GPG signature, new sha256 pinned), opens a
+  pull request `crs/vX.Y.Z` and runs `ci` on it. Review the release notes and
+  the conformance numbers before merging.
 
 ## Licence
 

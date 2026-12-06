@@ -60,6 +60,8 @@ if ! grep -q "^version: ${CRS_VERSION}$" "$lock" 2>/dev/null; then
 # Pinned OWASP CRS release, written by scripts/fetch-crs.sh after verified fetches.
 # sha256: the minimal release archive; source_sha256: the tag's source archive (tests).
 version: ${CRS_VERSION}
+archive: coreruleset-${CRS_VERSION}-minimal.tar.gz
+url: ${releases}/coreruleset-${CRS_VERSION}-minimal.tar.gz
 key_fingerprint: ${CRS_KEY_FPR}
 EOF
 fi

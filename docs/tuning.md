@@ -85,6 +85,10 @@ Use `rules_before_crs` for rules evaluated with the CRS: blocks,
 allow-lists, or `ctl:` exclusions that the YAML cannot express. Use
 `rules_after_crs` for `SecRuleRemoveById` and `SecRuleUpdateTargetById`.
 
+A rule that adds to the anomaly score (`setvar:'tx.inbound_anomaly_score_pl1=+...'`)
+must run in phase 2 or later: the CRS resets the scores in phase 1 and adds
+them up at the end of phase 2. See [examples/custom-rules](../examples/custom-rules/).
+
 Use ids 1-89999. They are checked strictly at load and reload
 ([configuration.md](configuration.md#strict-checks-of-your-rules)).
 

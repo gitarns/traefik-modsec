@@ -1,0 +1,91 @@
+name: crs-update
+# Weekly: if OWASP CRS has a newer release than rules/crs.lock, open a pull
+# request that bumps it (signature verified, new sha256 pinned) and run CI on
+# it. Pull requests opened with GITHUB_TOKEN do not trigger workflows, hence
+# the explicit dispatch of ci.yml on the branch.
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # Mondays 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      version:
+        description: CRS version to bump to (X.Y.Z); empty for the latest release
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: crs-update
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write        # push the branch
+      pull-requests: write   # open the pull request
+      actions: write         # dispatch ci.yml on the branch
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WANTED: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: compare with the latest release
+        id: check
+        run: |
+          current=$(awk '/^version: /{print $2}' rules/crs.lock)
+          latest=${WANTED:-$(gh api repos/coreruleset/coreruleset/releases/latest --jq .tag_name)}
+          latest=${latest#v}
+          [[ $latest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "unexpected version: $latest" >&2; exit 1; }
+          branch="crs/v$latest"
+          echo "current $current, latest $latest"
+          {
+            echo "current=$current"; echo "latest=$latest"; echo "branch=$branch"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$latest" = "$current" ] \
+             || [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -1)" = "$current" ]; then
+            echo "CRS $current is up to date"; echo "bump=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[].number')" ]; then
+            echo "a pull request for $branch already exists"; echo "bump=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "bump=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: bump, fetch and verify
+        if: steps.check.outputs.bump == 'true'
+        env:
+          CURRENT: ${{ steps.check.outputs.current }}
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          sed -i "s/^CRS_VERSION=\${CRS_VERSION:-[0-9.]*}/CRS_VERSION=\${CRS_VERSION:-$LATEST}/" scripts/fetch-crs.sh
+          grep -q "CRS_VERSION:-$LATEST}" scripts/fetch-crs.sh
+          sed -i "s/^| OWASP CRS | $CURRENT |/| OWASP CRS | $LATEST |/" README.md
+          scripts/fetch-crs.sh --with-tests   # GPG signature, then records the new sha256s in rules/crs.lock
+          git diff --stat
+
+      - name: open the pull request and run CI on it
+        if: steps.check.outputs.bump == 'true'
+        env:
+          CURRENT: ${{ steps.check.outputs.current }}
+          LATEST: ${{ steps.check.outputs.latest }}
+          BRANCH: ${{ steps.check.outputs.branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -am "Bump OWASP CRS to $LATEST"
+          git push origin "$BRANCH"
+          cat > "$RUNNER_TEMP/body.md" <<BODY
+          OWASP CRS $CURRENT → $LATEST: [release notes](https://github.com/coreruleset/coreruleset/releases/tag/v$LATEST).
+
+          The archives' GPG signatures were verified against the pinned CRS key and their sha256 are now pinned in \`rules/crs.lock\`.
+
+          Before merging:
+          - CI is green (the corpus harness and go-ftw compare with \`tests/ftw/known-gaps.txt\`);
+          - update the CRS version in \`docs/conformance.md\` and \`PLAN.md\`, and the numbers if they moved;
+          - check the release notes for renamed or removed rules used in exclusions (\`waf.yaml\` of the deployments, \`docs/tuning.md\`).
+
+          Opened by the \`crs-update\` workflow.
+          BODY
+          gh pr create --base main --head "$BRANCH" --title "Bump OWASP CRS to $LATEST" --body-file "$RUNNER_TEMP/body.md"
+          gh workflow run ci.yml --ref "$BRANCH"

@@ -1,0 +1,6 @@
+version: 1
+defaults: {mode: enforce}
+policies:
+  default:
+    rules_before_crs: [custom/before-crs.conf]
+    rules_after_crs: [custom/after-crs.conf]
