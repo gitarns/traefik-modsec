@@ -444,6 +444,17 @@ Building it: about 6–8 weeks of work, then the tuning period.
   - Grafana dashboard: 20 panels, every query run against Prometheus scraping the stack. Alert
     rules pass promtool.
   - Memory: about 25-30 MiB per policy (8 policies ≈ 210 MiB RSS).
+- **Phase 5 in progress (2026-12-06).** v0.1.0 released: image `ghcr.io/gitarns/traefik-modsec`
+  (amd64 + arm64) and chart `oci://ghcr.io/gitarns/charts/traefik-modsec`, both public. The chart
+  ships the plugin (v0.1.0) as a ConfigMap that Traefik mounts (`plugin.configMap`).
+  - lighton-platform 1.1.0: `components.waf` (service `waf` in `platform`, detect-only, Cilium
+    Traefik → waf:8080, ServiceMonitor, alert rules, dashboard by URL), Traefik
+    `encodeQuerySemicolons`; lighton 1.4.0: `ingress.waf` (Middleware per instance).
+  - prod-saas: WAF and PROXY protocol v2 on the load balancer (Traefik saw every client as
+    172.16.x.x, its private network). Platform first, then the instance.
+  - Checked on kind with the lighton-platform chart and the lighton Ingress: plugin loaded,
+    verdicts and audit events. Found there: the dependency alias renamed the pods' label (fixed
+    with `nameOverride`, tested); Traefik ready in 11 s with the plugin (prod-saas today: 10 s).
 
 ## 11. Risks
 
@@ -457,7 +468,8 @@ Building it: about 6–8 weeks of work, then the tuning period.
 | Added latency and a new dependency on the request path | Tight timeout; fail open by default; 2+ replicas, PDB, spread; overload protection |
 | Inspection CPU grows with body size (~120 µs/KiB measured; 100 KiB prompt ≈ 12 ms) | Inspect limit per route; exclusions on prompt fields; PGO; size replicas on measured cost |
 | Body buffering in Traefik (memory, uploads) | Inspect up to a limit, stream the rest; skip rules for upload routes |
-| Client IP not real (Load Balancer without proxy protocol) | Phase 0 check; proxy protocol v2 + Traefik trusted IPs |
+| Client IP not real (Load Balancer without proxy protocol) | Confirmed on prod-saas (traces: 172.16.x.x); proxy protocol v2 + Traefik trusted IPs (phase 5) |
+| A router whose middleware cannot be built is not served (plugin missing, CRD late) | Platform (plugin) before instances (`ingress.waf`); at Traefik start, Ingress routes using a CRD middleware can miss it for a moment: rolling restarts with 2 replicas |
 | Personal data in audit logs (prompts, query strings) | No matched data and redacted query strings by default; audit retention aligned with the logs' TTL |
 | CRS upgrades changing behaviour | CRS pinned in the image; conformance and false-positive replay in CI before each bump |
 
