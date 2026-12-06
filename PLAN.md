@@ -444,14 +444,16 @@ Building it: about 6–8 weeks of work, then the tuning period.
   - Grafana dashboard: 20 panels, every query run against Prometheus scraping the stack. Alert
     rules pass promtool.
   - Memory: about 25-30 MiB per policy (8 policies ≈ 210 MiB RSS).
-- **Phase 5 in progress (2026-12-06).** v0.1.0 released: image `ghcr.io/gitarns/traefik-modsec`
+- **Phase 5 done (2026-12-06).** v0.1.0 released: image `ghcr.io/gitarns/traefik-modsec`
   (amd64 + arm64) and chart `oci://ghcr.io/gitarns/charts/traefik-modsec`, both public. The chart
   ships the plugin (v0.1.0) as a ConfigMap that Traefik mounts (`plugin.configMap`).
   - lighton-platform 1.1.0: `components.waf` (service `waf` in `platform`, detect-only, Cilium
     Traefik → waf:8080, ServiceMonitor, alert rules, dashboard by URL), Traefik
     `encodeQuerySemicolons`; lighton 1.4.0: `ingress.waf` (Middleware per instance).
-  - prod-saas: WAF and PROXY protocol v2 on the load balancer (Traefik saw every client as
-    172.16.x.x, its private network). Platform first, then the instance.
+  - prod-saas: WAF live in detect-only on the `lighton` instance (audit events with the real client
+    IP), and PROXY protocol v2 on the load balancer (Traefik saw every client as 172.16.x.x, its
+    private network). Argo CD ordering issues met and fixed: HANDOFF.md of dev-env (lighton 1.4.1
+    puts the Middleware in sync wave -1).
   - Checked on kind with the lighton-platform chart and the lighton Ingress: plugin loaded,
     verdicts and audit events. Found there: the dependency alias renamed the pods' label (fixed
     with `nameOverride`, tested); Traefik ready in 11 s with the plugin (prod-saas today: 10 s).
