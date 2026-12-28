@@ -170,7 +170,7 @@ Rules of thumb:
 
 | Component | Version | Where |
 |---|---|---|
-| OWASP CRS | 4.31.0 | `rules/crs.lock`, `scripts/fetch-crs.sh` |
+| OWASP CRS | 4.32.0 | `rules/crs.lock`, `scripts/fetch-crs.sh` |
 | zentinel-modsec | =0.16.0 | `Cargo.toml` |
 | Rust | 1.100.1 | `rust-toolchain.toml`, `scripts/dev.sh` |
 | Go (go-ftw, test backend) | 1.27.4 | `.github/workflows/ci.yml`, `deploy/compose` |

@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-CRS_VERSION=${CRS_VERSION:-4.31.0}
+CRS_VERSION=${CRS_VERSION:-4.32.0}
 CRS_KEY_FPR=36006F0E0BA167832158821138EEACA1AB8A6E72
 releases="https://github.com/coreruleset/coreruleset/releases/download/v${CRS_VERSION}"
 lock=rules/crs.lock
