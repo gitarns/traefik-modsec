@@ -9,7 +9,7 @@
 # allocates per transaction) and would need a replacement allocator, for
 # little gain: distroless already has no shell or package manager.
 
-FROM rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS build
+FROM rust:1.101.0-slim-bookworm@sha256:caa025454039d15b7ee1b7b546feda744fd691614fb9a9299c92b33459e0d7de AS build
 WORKDIR /src
 # rust-toolchain.toml is left out on purpose: the image already is that version,
 # and rustup would download clippy/rustfmt for nothing.
